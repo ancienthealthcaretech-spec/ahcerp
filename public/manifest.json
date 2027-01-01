@@ -1,0 +1,25 @@
+{
+  "name": "Ancient Health Care — Clinic OS",
+  "short_name": "AHC Clinic",
+  "description": "Ayurveda clinic management, appointments, prescriptions, Panchakarma, billing, and medicine stock.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f7f4ee",
+  "theme_color": "#1f4b36",
+  "icons": [
+    {
+      "src": "/icon.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/apple-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
