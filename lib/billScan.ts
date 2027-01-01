@@ -145,7 +145,8 @@ function similarity(a: string, b: string): number {
 }
 
 /** Match scanned supplier header by GSTIN first, then name similarity. */
-export function matchSupplier(scanned: ScannedSupplier, suppliers: Supplier[]): Supplier | null {
+export function matchSupplier(scanned: ScannedSupplier | null | undefined, suppliers: Supplier[]): Supplier | null {
+  if (!scanned) return null;
   const gst = (scanned.gst_no || "").trim().toUpperCase().replace(/\s+/g, "");
   if (gst.length >= 10) {
     const byGst = suppliers.find((s) => (s.gst_no || "").trim().toUpperCase().replace(/\s+/g, "") === gst);
