@@ -1,7 +1,7 @@
 // Supabase Edge Function: scan-bill
 // Extracts structured supplier invoice data from 1+ bill images using Gemini Vision.
 // Required Supabase Secret: GEMINI_API_KEY
-// Optional Secret: GEMINI_MODEL (defaults to gemini-2.5-flash)
+// Optional Secret: GEMINI_MODEL (defaults to gemini-3.5-flash-lite)
 //
 // Deploy: supabase functions deploy scan-bill
 // Set key: supabase secrets set GEMINI_API_KEY=your_key
@@ -134,7 +134,7 @@ Deno.serve(async (req) => {
     return json({ error: "Upload between 1 and 5 bill pages." }, 400);
   }
 
-  const model = Deno.env.get("GEMINI_MODEL") || "gemini-2.5-flash";
+  const model = Deno.env.get("GEMINI_MODEL") || "gemini-3.5-flash-lite";
   const parts = [
     { text: "Extract all supplier header info, invoice totals, and medicine line items from these bill image(s)." },
     ...images.map((img) => ({

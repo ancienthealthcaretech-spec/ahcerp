@@ -152,7 +152,23 @@ export default function ScanBillPage() {
       const { data, error: fnErr } = await db.functions.invoke<ScannedBill & { error?: string }>("scan-bill", {
         body: { images: pages.map((p) => ({ mimeType: p.mimeType, data: p.data })) },
       });
-      if (fnErr) throw new Error(fnErr.message || "Could not reach the bill scanner service.");
+      if (fnErr) {
+        let serverMsg = "";
+        const ctx = (fnErr as { context?: Response }).context;
+        if (ctx && typeof ctx.json === "function") {
+          try {
+            const payload = (await ctx.clone().json()) as { error?: string; message?: string };
+            serverMsg = payload.error || payload.message || "";
+          } catch {
+            try {
+              serverMsg = await ctx.clone().text();
+            } catch {
+              serverMsg = "";
+            }
+          }
+        }
+        throw new Error(serverMsg || fnErr.message || "Could not reach the bill scanner service.");
+      }
       if (!data || data.error) throw new Error(data?.error || "Could not extract data from this bill.");
       applyScanned(data, allItems, allSuppliers, ref.data.aliases);
     } catch (err) {
