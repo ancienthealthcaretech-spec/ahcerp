@@ -1,11 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { flushOfflineQueue, getPendingQueue, type OfflineAction, removeQueueItem } from "@/lib/offline";
-
-type InstallPromptEvent = Event & {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
-};
+import { initPwaInstall } from "@/lib/pwa";
 
 export function OfflineStatus() {
   const [online, setOnline] = useState(true);
@@ -13,7 +9,6 @@ export function OfflineStatus() {
   const [syncing, setSyncing] = useState(false);
   const [message, setMessage] = useState("");
   const [showQueue, setShowQueue] = useState(false);
-  const [installEvent, setInstallEvent] = useState<InstallPromptEvent | null>(null);
 
   const refreshQueue = async () => {
     setPending(await getPendingQueue());
@@ -37,6 +32,7 @@ export function OfflineStatus() {
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
     }
+    initPwaInstall();
 
     const onOnline = () => {
       setOnline(true);
@@ -44,24 +40,18 @@ export function OfflineStatus() {
     };
     const onOffline = () => setOnline(false);
     const onQueue = () => void refreshQueue();
-    const onInstall = (e: Event) => {
-      e.preventDefault();
-      setInstallEvent(e as InstallPromptEvent);
-    };
 
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
     window.addEventListener("ahc-queue-changed", onQueue);
-    window.addEventListener("beforeinstallprompt", onInstall);
     return () => {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
       window.removeEventListener("ahc-queue-changed", onQueue);
-      window.removeEventListener("beforeinstallprompt", onInstall);
     };
   }, []);
 
-  if (online && !pending.length && !message && !installEvent) return null;
+  if (online && !pending.length && !message) return null;
 
   return (
     <div className="sync-bar no-print" role="status" aria-live="polite" style={{ flexDirection: "column", alignItems: "stretch" }}>
@@ -85,18 +75,6 @@ export function OfflineStatus() {
           {online && pending.length > 0 && (
             <button type="button" className="btn small" disabled={syncing} onClick={() => void syncNow()}>
               {syncing ? "Syncing…" : "Sync now"}
-            </button>
-          )}
-          {installEvent && (
-            <button
-              type="button"
-              className="btn line small"
-              onClick={async () => {
-                await installEvent.prompt();
-                setInstallEvent(null);
-              }}
-            >
-              Install app
             </button>
           )}
         </div>

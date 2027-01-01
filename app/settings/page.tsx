@@ -1,10 +1,11 @@
 "use client";
 import Link from "next/link";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { useMe } from "@/components/Shell";
 import { Field, Head, Loaded, Problem } from "@/components/ui";
 import { db, must, type Role, type Staff } from "@/lib/db";
 import { useLoad, useSave } from "@/lib/hooks";
+import { getInstallPrompt, initPwaInstall, promptInstall, subscribeInstallPrompt } from "@/lib/pwa";
 
 export default function Settings() {
   const { can } = useMe();
@@ -13,6 +14,7 @@ export default function Settings() {
       <Head title="Settings" />
       {can("settings") && <><ClinicForm /><StaffList /></>}
       <PasswordForm />
+      <InstallAppCard />
     </>
   );
 }
@@ -111,6 +113,30 @@ function PasswordForm() {
           {done && <span role="status" className="soft">Password changed.</span>}
         </div>
       </form>
+    </section>
+  );
+}
+
+function InstallAppCard() {
+  const [canInstall, setCanInstall] = useState(false);
+
+  useEffect(() => {
+    initPwaInstall();
+    setCanInstall(Boolean(getInstallPrompt()));
+    return subscribeInstallPrompt(() => setCanInstall(Boolean(getInstallPrompt())));
+  }, []);
+
+  if (!canInstall) return null;
+
+  return (
+    <section className="card">
+      <h2>App</h2>
+      <p className="soft">Install the clinic app on this device for quick access and offline use.</p>
+      <div className="actions">
+        <button type="button" className="btn line" onClick={() => void promptInstall()}>
+          Install app
+        </button>
+      </div>
     </section>
   );
 }
