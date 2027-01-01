@@ -1,11 +1,38 @@
 // Service worker for Ancient Health Care Clinic OS (offline-capable PWA).
-const CACHE = "ahc-clinic-v1";
-const PRECACHE = ["/", "/manifest.json", "/logo-small.webp", "/icon.png", "/apple-icon.png"];
+const CACHE = "ahc-clinic-v2";
+const PRECACHE_ASSETS = ["/manifest.json", "/logo-small.webp", "/icon.png", "/apple-icon.png"];
+const PRECACHE_ROUTES = [
+  "/",
+  "/appointments/",
+  "/appointments/new/",
+  "/patients/",
+  "/patients/new/",
+  "/consultations/",
+  "/consultations/new/",
+  "/prescriptions/",
+  "/prescriptions/new/",
+  "/therapies/",
+  "/programmes/",
+  "/bills/",
+  "/bills/new/",
+  "/stock/",
+  "/stock/add/",
+  "/stock/reorder/",
+  "/suppliers/",
+  "/fees/",
+  "/expenses/",
+  "/expenses/new/",
+  "/report/",
+  "/settings/",
+];
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(PRECACHE)).catch(() => {}),
+    caches.open(CACHE).then(async (cache) => {
+      await Promise.allSettled(PRECACHE_ASSETS.map((url) => cache.add(url)));
+      await Promise.allSettled(PRECACHE_ROUTES.map((url) => cache.add(url)));
+    }),
   );
 });
 
@@ -36,7 +63,7 @@ self.addEventListener("fetch", (event) => {
           }
           return res;
         })
-        .catch(() => caches.match(req).then((r) => r || caches.match("/"))),
+        .catch(() => caches.match(req, { ignoreSearch: true }).then((r) => r || caches.match("/"))),
     );
     return;
   }

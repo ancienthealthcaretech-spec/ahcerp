@@ -4,8 +4,9 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { type FormEvent, useEffect, useState } from "react";
 import { Field, Head, Mode, Problem } from "@/components/ui";
 import { db, must, type Recurring } from "@/lib/db";
-import { month, monthStart, today } from "@/lib/format";
+import { month, monthStart, today, uuid } from "@/lib/format";
 import { useSave } from "@/lib/hooks";
+import { enqueueOffline, isNetworkError } from "@/lib/offline";
 
 const groups = ["Rent", "Salary", "Electricity", "Water", "Internet and phone", "Cleaning", "Repairs", "Marketing", "Travel", "Other"];
 
@@ -36,15 +37,41 @@ export default function NewExpensePage() {
     });
   }, [recurringId]);
 
+  const [queuedMsg, setQueuedMsg] = useState("");
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    setQueuedMsg("");
     const row = {
       ...f,
       amount: Number(f.amount),
       ...(recurring ? { recurring_id: recurring.id, recurring_month: at } : {}),
     };
-    const ok = await save(() => must(db.from("expenses").insert(row)));
-    if (ok) router.replace(`/expenses/?month=${at}`);
+    const queueIt = async () => {
+      await enqueueOffline({
+        id: uuid(),
+        kind: "insert",
+        table: "expenses",
+        values: row,
+        label: `Expense: ${row.category || "Expense"} (₹${row.amount})`,
+      });
+      setQueuedMsg(`Saved offline: ${row.category} (₹${row.amount}). It will sync automatically once online.`);
+    };
+    if (!navigator.onLine) {
+      await queueIt();
+      return;
+    }
+    const ok = await save(async () => {
+      try {
+        await must(db.from("expenses").insert(row));
+      } catch (err) {
+        if (isNetworkError(err)) {
+          await queueIt();
+          return;
+        }
+        throw err;
+      }
+    });
+    if (ok && navigator.onLine) router.replace(`/expenses/?month=${at}`);
   };
 
   return (
@@ -73,6 +100,7 @@ export default function NewExpensePage() {
           </div>
         </section>
         <Problem>{error}</Problem>
+        {queuedMsg && <p className="card" role="status">{queuedMsg}</p>}
         <div className="form-actions">
           <Link className="btn line" href={`/expenses/?month=${at}`}>Cancel</Link>
           <button className="btn" disabled={busy}>{busy ? "Saving…" : "Save expense"}</button>

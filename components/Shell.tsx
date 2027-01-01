@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { createContext, type FormEvent, type ReactNode, Suspense, useContext, useEffect, useState } from "react";
 import { type Clinic, db, must, type Permission, type Staff } from "@/lib/db";
 import { useSave } from "@/lib/hooks";
+import { cacheClearAll, cacheGet, cacheSet, isNetworkError } from "@/lib/offline";
 import { OfflineStatus } from "./OfflineStatus";
 import { Field, Problem } from "./ui";
 
@@ -11,16 +12,26 @@ type Me = { staff: Staff; clinic: Clinic; can: (p: Permission) => boolean; refre
 const Context = createContext<Me | null>(null);
 export const useMe = () => useContext(Context)!;
 
-type NavLink = { href: string; label: string; group: string; needs?: Permission; phone?: boolean };
+type NavLink = { href: string; label: string; group: string; needs?: Permission; phone?: boolean; icon?: ReactNode };
+
+function NavIcon({ name }: { name: "today" | "queue" | "patients" | "bills" | "more" }) {
+  const props = { width: 20, height: 20, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.9, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true as const };
+  if (name === "today") return <svg {...props}><rect x="3" y="4" width="18" height="18" rx="3" /><path d="M16 2v4M8 2v4M3 10h18M8 14h.01M12 14h.01M16 14h.01" /></svg>;
+  if (name === "queue") return <svg {...props}><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" /></svg>;
+  if (name === "patients") return <svg {...props}><circle cx="12" cy="8" r="4" /><path d="M4 20a8 8 0 0 1 16 0" /></svg>;
+  if (name === "bills") return <svg {...props}><path d="M6 2h12v20l-3-2-3 2-3-2-3 2V2Z" /><path d="M9 7h6M9 11h6M9 15h4" /></svg>;
+  return <svg {...props}><circle cx="5" cy="12" r="1.6" fill="currentColor" /><circle cx="12" cy="12" r="1.6" fill="currentColor" /><circle cx="19" cy="12" r="1.6" fill="currentColor" /></svg>;
+}
+
 const links: NavLink[] = [
-  { href: "/", label: "Today", group: "Desk", phone: true },
-  { href: "/appointments/", label: "Queue", group: "Desk", needs: "appointments", phone: true },
-  { href: "/patients/", label: "Patients", group: "Desk", needs: "bill", phone: true },
+  { href: "/", label: "Today", group: "Desk", phone: true, icon: <NavIcon name="today" /> },
+  { href: "/appointments/", label: "Queue", group: "Desk", needs: "appointments", phone: true, icon: <NavIcon name="queue" /> },
+  { href: "/patients/", label: "Patients", group: "Desk", needs: "bill", phone: true, icon: <NavIcon name="patients" /> },
   { href: "/consultations/", label: "Consultations", group: "Clinical", needs: "clinical" },
   { href: "/prescriptions/", label: "Prescriptions", group: "Clinical", needs: "clinical" },
   { href: "/therapies/", label: "Therapies", group: "Clinical", needs: "appointments" },
   { href: "/programmes/", label: "Programmes", group: "Clinical", needs: "bill" },
-  { href: "/bills/", label: "Bills", group: "Operations", needs: "bill", phone: true },
+  { href: "/bills/", label: "Bills", group: "Operations", needs: "bill", phone: true, icon: <NavIcon name="bills" /> },
   { href: "/stock/", label: "Stock", group: "Operations", needs: "stock" },
   { href: "/stock/reorder/", label: "Reorder list", group: "Operations", needs: "stock" },
   { href: "/suppliers/", label: "Suppliers", group: "Operations", needs: "stock" },
@@ -30,16 +41,40 @@ const links: NavLink[] = [
   { href: "/settings/", label: "Settings", group: "System" },
 ];
 
+type CachedMe = { staff: Staff; clinic: Clinic; permissions: Permission[] };
+
 async function loadMe(user: string) {
-  const [staff, clinics, permissions] = await Promise.all([
-    must(db.from("staff").select("*").eq("user_id", user).eq("active", true)),
-    must(db.from("clinics").select("*")),
-    must(db.from("role_permissions").select("*")),
-  ]);
-  const me = staff[0] as Staff | undefined;
-  if (!me || !clinics[0]) return null;
-  const mine = new Set(permissions.filter((p) => p.role === me.role).map((p) => p.permission));
-  return { staff: me, clinic: clinics[0] as Clinic, can: (p: Permission) => mine.has(p) };
+  const key = `me:${user}`;
+  const hydrate = (c: CachedMe) => {
+    const mine = new Set(c.permissions);
+    return { staff: c.staff, clinic: c.clinic, can: (p: Permission) => mine.has(p) };
+  };
+
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    const cached = await cacheGet<CachedMe>(key);
+    if (cached) return hydrate(cached);
+    throw new Error("You are offline. Connect once to sign in and cache your clinic profile.");
+  }
+
+  try {
+    const [staff, clinics, permissions] = await Promise.all([
+      must(db.from("staff").select("*").eq("user_id", user).eq("active", true)),
+      must(db.from("clinics").select("*")),
+      must(db.from("role_permissions").select("*")),
+    ]);
+    const me = staff[0] as Staff | undefined;
+    if (!me || !clinics[0]) return null;
+    const perms = permissions.filter((p) => p.role === me.role).map((p) => p.permission as Permission);
+    const record: CachedMe = { staff: me, clinic: clinics[0] as Clinic, permissions: perms };
+    void cacheSet(key, record);
+    return hydrate(record);
+  } catch (err) {
+    if (isNetworkError(err)) {
+      const cached = await cacheGet<CachedMe>(key);
+      if (cached) return hydrate(cached);
+    }
+    throw err;
+  }
 }
 
 export function Shell({ children }: { children: ReactNode }) {
@@ -62,9 +97,18 @@ export function Shell({ children }: { children: ReactNode }) {
     return () => { current = false; };
   }, [user, round]);
   useEffect(() => setMenu(false), [path, user]);
+  useEffect(() => {
+    if (!menu) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMenu(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menu]);
 
   const refresh = () => setRound((n) => n + 1);
-  const signOut = () => db.auth.signOut();
+  const signOut = () => {
+    void cacheClearAll();
+    void db.auth.signOut();
+  };
 
   if (user === null) return <SignIn />;
   if (error) return <main className="gate"><Problem>{error}</Problem><button className="btn" onClick={refresh}>Try again</button></main>;
@@ -99,14 +143,43 @@ export function Shell({ children }: { children: ReactNode }) {
       </nav>
       <main id="main"><OfflineStatus /><Suspense>{children}</Suspense></main>
       {menu && (
-        <div className="more">
-          {shown.filter((l) => !l.phone).map((l) => <Link key={l.href} href={l.href} aria-current={current(l.href)}>{l.label}</Link>)}
-          <button onClick={signOut}>Sign out</button>
-        </div>
+        <>
+          <div className="more-backdrop no-print" aria-hidden="true" onClick={() => setMenu(false)} />
+          <div id="more-menu" className="more no-print" role="dialog" aria-label="More navigation">
+            <div className="more-head">
+              <div>
+                <b>{me.clinic.name}</b>
+                <small>{me.staff.name} · {me.staff.role}</small>
+              </div>
+              <button type="button" className="more-close" aria-label="Close menu" onClick={() => setMenu(false)}>Close</button>
+            </div>
+            <div className="more-list">
+              {[...new Set(shown.filter((l) => !l.phone).map((l) => l.group))].map((g) => (
+                <div key={g} className="more-group">
+                  <div className="more-label">{g}</div>
+                  <div className="more-grid">
+                    {shown.filter((l) => !l.phone && l.group === g).map((l) => (
+                      <Link key={l.href} href={l.href} aria-current={current(l.href)} onClick={() => setMenu(false)}>{l.label}</Link>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <button type="button" className="more-out" onClick={signOut}>Sign out</button>
+          </div>
+        </>
       )}
-      <nav className="bar" aria-label="Main, phone">
-        {shown.filter((l) => l.phone).map((l) => <Link key={l.href} href={l.href} aria-current={current(l.href)}>{l.label}</Link>)}
-        <button aria-expanded={menu} onClick={() => setMenu(!menu)}>More</button>
+      <nav className="bar no-print" aria-label="Main, phone">
+        {shown.filter((l) => l.phone).map((l) => (
+          <Link key={l.href} href={l.href} aria-current={current(l.href)}>
+            {l.icon}
+            <span>{l.label}</span>
+          </Link>
+        ))}
+        <button type="button" aria-expanded={menu} aria-controls="more-menu" onClick={() => setMenu(!menu)}>
+          <NavIcon name="more" />
+          <span>More</span>
+        </button>
       </nav>
     </Context>
   );

@@ -5,8 +5,9 @@ import { useState } from "react";
 import { useMe } from "@/components/Shell";
 import { Head, Loaded } from "@/components/ui";
 import { type Appointment, type AppointmentStatus, db, must } from "@/lib/db";
-import { addDays, apptKindName, apptStatusName, date, today } from "@/lib/format";
+import { addDays, apptKindName, apptStatusName, date, today, uuid } from "@/lib/format";
 import { useLoad } from "@/lib/hooks";
+import { enqueueOffline, isNetworkError } from "@/lib/offline";
 
 const statusBadge: Record<AppointmentStatus, string> = {
   scheduled: "badge muted",
@@ -37,9 +38,31 @@ export default function AppointmentsPage() {
     day,
   );
 
-  const setStatus = async (id: string, status: AppointmentStatus) => {
-    await must(db.from("appointments").update({ status }).eq("id", id));
-    void list.reload();
+  const [notice, setNotice] = useState("");
+  const setStatus = async (a: Appointment, status: AppointmentStatus) => {
+    setNotice("");
+    const queueIt = async () => {
+      await enqueueOffline({
+        id: uuid(),
+        kind: "update",
+        table: "appointments",
+        match: { id: a.id },
+        values: { status },
+        label: `Queue token #${a.token_no} (${a.patients?.name ?? "Patient"}) → ${apptStatusName(status)}`,
+      });
+      setNotice(`Saved offline: token #${a.token_no} marked ${apptStatusName(status)}. It will sync once online.`);
+    };
+    if (!navigator.onLine) {
+      await queueIt();
+      return;
+    }
+    try {
+      await must(db.from("appointments").update({ status }).eq("id", a.id));
+      void list.reload();
+    } catch (err) {
+      if (isNetworkError(err)) await queueIt();
+      else setNotice(err instanceof Error ? err.message : "Could not update status.");
+    }
   };
 
   return (
@@ -56,7 +79,7 @@ export default function AppointmentsPage() {
             aria-label="Appointment date"
             value={day}
             onChange={(e) => e.target.value && setDay(e.target.value)}
-            style={{ minHeight: 36, padding: "4px 10px", border: "1px solid #bfb8aa", borderRadius: 10, background: "#fff", font: "inherit" }}
+            style={{ minHeight: 44, padding: "6px 12px", border: "1px solid #bfb8aa", borderRadius: 10, background: "#fff", font: "inherit" }}
           />
           <button type="button" className="btn line small" onClick={() => setDay(today())}>Today</button>
           <button type="button" className="btn line small" onClick={() => setDay(addDays(day, 1))}>Next →</button>
@@ -76,6 +99,8 @@ export default function AppointmentsPage() {
         ))}
       </div>
 
+      {notice && <p className="soft" role="status">{notice}</p>}
+
       <Loaded from={list}>
         {(rows) => {
           const shown = rows.filter((a) => {
@@ -87,8 +112,8 @@ export default function AppointmentsPage() {
           });
           if (!shown.length) return <p className="empty">No appointments in this view for {date(day)}.</p>;
           return (
-            <div className="table-wrap">
-              <table className="data-table">
+            <div className="table-wrap" role="region" aria-label="Appointment queue" tabIndex={0}>
+              <table className="data-table stack">
                 <thead>
                   <tr>
                     <th>Token</th>
@@ -102,34 +127,38 @@ export default function AppointmentsPage() {
                 <tbody>
                   {shown.map((a) => (
                     <tr key={a.id}>
-                      <td><span className={a.kind === "therapy" ? "token therapy" : "token"}>{a.token_no}</span></td>
-                      <td>
+                      <td data-label="Token"><span className={a.kind === "therapy" ? "token therapy" : "token"}>{a.token_no}</span></td>
+                      <td className="cell-main">
                         <Link className="row-link" href={`/patients/view/?id=${a.patient_id}`}>{a.patients?.name ?? "Patient"}</Link>
                         <small style={{ display: "block" }}>
                           {[a.patients?.op_number, a.patients?.prakruthi].filter(Boolean).join(" · ")}
                         </small>
                       </td>
-                      <td>
-                        {apptKindName(a.kind)}
-                        {a.items?.name && <small style={{ display: "block" }}>{a.items.name}</small>}
+                      <td data-label="Visit">
+                        <span>
+                          {apptKindName(a.kind)}
+                          {a.items?.name && <small style={{ display: "block" }}>{a.items.name}</small>}
+                        </span>
                       </td>
-                      <td>
-                        {a.appt_time || "Walk-in"}
-                        {(a.room || a.therapist) && (
-                          <small style={{ display: "block" }}>{[a.room, a.therapist].filter(Boolean).join(" · ")}</small>
-                        )}
+                      <td data-label="Slot / Room">
+                        <span>
+                          {a.appt_time || "Walk-in"}
+                          {(a.room || a.therapist) && (
+                            <small style={{ display: "block" }}>{[a.room, a.therapist].filter(Boolean).join(" · ")}</small>
+                          )}
+                        </span>
                       </td>
-                      <td><span className={statusBadge[a.status]}>{apptStatusName(a.status)}</span></td>
-                      <td className="num">
+                      <td data-label="Status"><span className={statusBadge[a.status]}>{apptStatusName(a.status)}</span></td>
+                      <td className="num cell-actions">
                         <div className="actions" style={{ justifyContent: "flex-end" }}>
                           {a.status === "scheduled" && (
-                            <button type="button" className="btn small" onClick={() => void setStatus(a.id, "checked_in")}>Check in</button>
+                            <button type="button" className="btn small" onClick={() => void setStatus(a, "checked_in")}>Check in</button>
                           )}
                           {a.status === "checked_in" && (
-                            <button type="button" className="btn small" onClick={() => void setStatus(a.id, "in_progress")}>Start</button>
+                            <button type="button" className="btn small" onClick={() => void setStatus(a, "in_progress")}>Start</button>
                           )}
                           {a.status === "in_progress" && (
-                            <button type="button" className="btn small" onClick={() => void setStatus(a.id, "completed")}>Done</button>
+                            <button type="button" className="btn small" onClick={() => void setStatus(a, "completed")}>Done</button>
                           )}
                           {can("clinical") && a.kind !== "therapy" && a.status !== "cancelled" && (
                             <Link className="btn line small" href={`/consultations/new/?patient=${a.patient_id}&appt=${a.id}`}>Consult</Link>

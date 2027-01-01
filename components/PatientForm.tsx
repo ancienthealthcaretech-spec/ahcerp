@@ -1,7 +1,8 @@
 import { type FormEvent, useState } from "react";
 import { db, must, type Patient } from "@/lib/db";
-import { prakruthiTypes, today } from "@/lib/format";
+import { prakruthiTypes, today, uuid } from "@/lib/format";
 import { useSave } from "@/lib/hooks";
+import { enqueueOffline, isNetworkError } from "@/lib/offline";
 import { Dialog, Field, Problem } from "./ui";
 
 const thisYear = () => Number(today().slice(0, 4));
@@ -67,7 +68,27 @@ export function PatientForm({
         current_meds: f.current_meds.trim(),
       };
       const table = db.from("patients");
-      onSaved(await must((patient ? table.update(row).eq("id", patient.id) : table.insert(row)).select().single()));
+      const queueOfflineSave = async () => {
+        const id = patient?.id ?? uuid();
+        await enqueueOffline({
+          id: uuid(),
+          kind: patient ? "update" : "insert",
+          table: "patients",
+          ...(patient ? { match: { id }, values: row } : { values: { ...row, id } }),
+          label: `${patient ? "Update" : "New"} patient: ${row.name}`,
+        });
+        onSaved({ ...row, id } as Patient);
+      };
+      if (!navigator.onLine) {
+        await queueOfflineSave();
+        return;
+      }
+      try {
+        onSaved(await must((patient ? table.update(row).eq("id", patient.id) : table.insert(row)).select().single()));
+      } catch (err) {
+        if (isNetworkError(err)) await queueOfflineSave();
+        else throw err;
+      }
     });
   };
 

@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: "AHC Clinic", statusBarStyle: "default" },
   robots: { index: false, follow: false },
 };
-export const viewport: Viewport = { themeColor: "#1f4b36" };
+export const viewport: Viewport = { themeColor: "#1f4b36", width: "device-width", initialScale: 1, viewportFit: "cover" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return <html lang="en-IN" className={`${display.variable} ${text.variable}`}><body><Shell>{children}</Shell></body></html>;

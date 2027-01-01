@@ -35,8 +35,8 @@ export default function Patients() {
         {(list) =>
           list.length ? (
             <>
-              <div className="table-wrap">
-                <table className="data-table">
+              <div className="table-wrap" role="region" aria-label="Patients list" tabIndex={0}>
+                <table className="data-table stack">
                   <thead>
                     <tr>
                       <th>OP No</th>
@@ -51,16 +51,16 @@ export default function Patients() {
                   <tbody>
                     {list.map((p) => (
                       <tr key={p.id}>
-                        <td><small>{p.op_number || "—"}</small></td>
-                        <td>
+                        <td data-label="OP No"><small>{p.op_number || "—"}</small></td>
+                        <td className="cell-main">
                           <Link className="row-link" href={`/patients/view/?id=${p.id}`}>{p.name}</Link>
                           {p.birth_year && <small style={{ display: "block" }}>{year - p.birth_year} yrs</small>}
                         </td>
-                        <td>{p.phone || "—"}</td>
-                        <td>{p.place || "—"}</td>
-                        <td>{p.prakruthi ? <span className="badge green">{p.prakruthi}</span> : <small>—</small>}</td>
-                        <td>{p.allergies ? <span className="badge red">Allergy</span> : <small>—</small>}</td>
-                        <td className="num">
+                        <td data-label="Phone">{p.phone ? <a href={`tel:${p.phone}`}>{p.phone}</a> : "—"}</td>
+                        <td data-label="Place">{p.place || "—"}</td>
+                        <td data-label="Prakruthi">{p.prakruthi ? <span className="badge green">{p.prakruthi}</span> : <small>—</small>}</td>
+                        <td data-label="Alerts">{p.allergies ? <span className="badge red">Allergy</span> : <small>—</small>}</td>
+                        <td className="num cell-actions">
                           <div className="actions" style={{ justifyContent: "flex-end" }}>
                             <Link className="quiet" href={`/patients/edit/?id=${p.id}`}>Edit</Link>
                             <Link className="btn line small" href={`/patients/view/?id=${p.id}`}>Case sheet</Link>

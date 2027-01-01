@@ -73,7 +73,10 @@ export type TreatmentPlan = {
 export type Item = {
   id: string; kind: "service" | "medicine"; category: string; name: string; unit: string;
   minutes: number | null; price: number | null; low_stock: number; active: boolean;
-  preferred_supplier_id?: string | null; reorder_qty?: number;
+  preferred_supplier_id?: string | null; reorder_qty?: number; hsn_code?: string;
+};
+export type SupplierItemAlias = {
+  id: string; supplier_id: string; raw_name: string; item_id: string;
 };
 export type Supplier = {
   id: string; name: string; phone: string; email: string; address: string;
@@ -117,6 +120,7 @@ export type Batch = { id: string; batch_no: string; expiry: string | null; qty: 
 export type Purchase = {
   id: string; supplier: string; supplier_id?: string | null; invoice_no: string;
   purchase_date: string; total: number; paid_amount?: number; paid_on: string | null; void_reason: string | null;
+  bill_images?: string[]; taxable_value?: number | null; gst_amount?: number | null;
 };
 export type Recurring = { id: string; category: string; note: string; amount: number; active: boolean };
 export type Expense = {

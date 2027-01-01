@@ -56,7 +56,9 @@ export default function AddStock() {
       <nav className="crumb" aria-label="Breadcrumb">
         <Link href="/stock/">Stock</Link> / <span>{opening ? "Opening stock" : "Add purchase"}</span>
       </nav>
-      <Head title={opening ? "Opening stock" : "Add medicine purchase"} />
+      <Head title={opening ? "Opening stock" : "Add medicine purchase"}>
+        {!opening && <Link className="btn line" href="/stock/scan/">Scan bill</Link>}
+      </Head>
       {opening && <p className="soft">Enter what is already on the shelf. This does not count as money spent or supplier credit.</p>}
 
       <Loaded from={items}>

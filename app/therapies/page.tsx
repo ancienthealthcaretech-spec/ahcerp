@@ -4,8 +4,9 @@ import { useState } from "react";
 import { useMe } from "@/components/Shell";
 import { Head, Loaded } from "@/components/ui";
 import { db, must, type SessionStatus, type TherapySession, type TreatmentPlan } from "@/lib/db";
-import { date, planStatusName, today } from "@/lib/format";
+import { date, planStatusName, today, uuid } from "@/lib/format";
 import { useLoad } from "@/lib/hooks";
+import { enqueueOffline, isNetworkError } from "@/lib/offline";
 
 export default function TherapiesPage() {
   const { can } = useMe();
@@ -33,9 +34,31 @@ export default function TherapiesPage() {
     return { sessions, plans };
   });
 
-  const mark = async (id: string, status: SessionStatus) => {
-    await must(db.rpc("update_session_status", { p_session: id, p_status: status, p_observation: null, p_oils: null }));
-    void data.reload();
+  const [notice, setNotice] = useState("");
+  const mark = async (s: TherapySession, status: SessionStatus) => {
+    setNotice("");
+    const args = { p_session: s.id, p_status: status, p_observation: null, p_oils: null };
+    const queueIt = async () => {
+      await enqueueOffline({
+        id: uuid(),
+        kind: "rpc",
+        rpc: "update_session_status",
+        args,
+        label: `Therapy D${s.session_no} (${s.treatment_plans?.patients?.name ?? "Patient"}) → ${status}`,
+      });
+      setNotice(`Saved offline: Day ${s.session_no} marked ${status}. It will sync once online.`);
+    };
+    if (!navigator.onLine) {
+      await queueIt();
+      return;
+    }
+    try {
+      await must(db.rpc("update_session_status", args));
+      void data.reload();
+    } catch (err) {
+      if (isNetworkError(err)) await queueIt();
+      else setNotice(err instanceof Error ? err.message : "Could not update session.");
+    }
   };
 
   return (
@@ -49,12 +72,14 @@ export default function TherapiesPage() {
         <button type="button" aria-pressed={tab === "plans"} onClick={() => setTab("plans")}>Active plans</button>
       </div>
 
+      {notice && <p className="soft" role="status">{notice}</p>}
+
       <Loaded from={data}>
         {({ sessions, plans }) =>
           tab === "today" ? (
             sessions.length ? (
-              <div className="table-wrap">
-                <table className="data-table">
+              <div className="table-wrap" role="region" aria-label="Today's therapy sessions" tabIndex={0}>
+                <table className="data-table stack">
                   <thead>
                     <tr>
                       <th>Day</th>
@@ -68,27 +93,29 @@ export default function TherapiesPage() {
                   <tbody>
                     {sessions.map((s) => (
                       <tr key={s.id}>
-                        <td><span className="token therapy">D{s.session_no}</span></td>
-                        <td>
+                        <td data-label="Day"><span className="token therapy">D{s.session_no}</span></td>
+                        <td className="cell-main">
                           <Link className="row-link" href={`/patients/view/?id=${s.treatment_plans?.patient_id}&tab=therapies`}>
                             {s.treatment_plans?.patients?.name ?? "Patient"}
                           </Link>
                           <small style={{ display: "block" }}>{s.treatment_plans?.patients?.op_number}</small>
                         </td>
-                        <td>
-                          <Link className="row-link" href={`/therapies/view/?id=${s.plan_id}`}>{s.treatment_plans?.therapy_name}</Link>
-                          <small style={{ display: "block" }}>Day {s.session_no} of {s.treatment_plans?.total_sessions}</small>
+                        <td data-label="Therapy">
+                          <span>
+                            <Link className="row-link" href={`/therapies/view/?id=${s.plan_id}`}>{s.treatment_plans?.therapy_name}</Link>
+                            <small style={{ display: "block" }}>Day {s.session_no} of {s.treatment_plans?.total_sessions}</small>
+                          </span>
                         </td>
-                        <td>{[s.therapist, s.treatment_plans?.room].filter(Boolean).join(" · ") || "—"}</td>
-                        <td>
+                        <td data-label="Therapist / Room">{[s.therapist, s.treatment_plans?.room].filter(Boolean).join(" · ") || "—"}</td>
+                        <td data-label="Status">
                           <span className={s.status === "done" ? "badge green" : s.status === "missed" ? "badge red" : "badge gold"}>
                             {s.status === "done" ? "Done" : s.status === "missed" ? "Missed" : "Scheduled"}
                           </span>
                         </td>
-                        <td className="num">
+                        <td className="num cell-actions">
                           <div className="actions" style={{ justifyContent: "flex-end" }}>
                             {s.status !== "done" && (
-                              <button type="button" className="btn small" onClick={() => void mark(s.id, "done")}>Mark done</button>
+                              <button type="button" className="btn small" onClick={() => void mark(s, "done")}>Mark done</button>
                             )}
                             <Link className="quiet" href={`/therapies/session/?id=${s.id}`}>Log / Edit</Link>
                           </div>

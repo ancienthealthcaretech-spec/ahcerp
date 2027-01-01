@@ -54,8 +54,8 @@ export default function SuppliersPage() {
               </dl>
 
               {shown.length ? (
-                <div className="table-wrap">
-                  <table className="data-table">
+                <div className="table-wrap" role="region" aria-label="Suppliers list" tabIndex={0}>
+                  <table className="data-table stack">
                     <thead>
                       <tr>
                         <th>Supplier</th>
@@ -76,16 +76,16 @@ export default function SuppliersPage() {
                         const owed = Math.max(0, billed - paid);
                         return (
                           <tr key={s.id} className={s.active ? undefined : "off"}>
-                            <td>
+                            <td className="cell-main">
                               <Link className="row-link" href={`/suppliers/view/?id=${s.id}`}>{s.name}</Link>
                               {!s.active && <small style={{ display: "block" }}>Inactive</small>}
                             </td>
-                            <td>{s.phone || "—"}</td>
-                            <td><small>{[s.gst_no && `GST: ${s.gst_no}`, s.dl_no && `DL: ${s.dl_no}`].filter(Boolean).join(" · ") || "—"}</small></td>
-                            <td className="num">{money(billed)}</td>
-                            <td className="num">{money(paid)}</td>
-                            <td className="num">{owed > 0 ? <b className="red">{money(owed)}</b> : <span className="badge green">Settled</span>}</td>
-                            <td className="num">
+                            <td data-label="Phone">{s.phone ? <a href={`tel:${s.phone}`}>{s.phone}</a> : "—"}</td>
+                            <td data-label="GST / DL"><small>{[s.gst_no && `GST: ${s.gst_no}`, s.dl_no && `DL: ${s.dl_no}`].filter(Boolean).join(" · ") || "—"}</small></td>
+                            <td data-label="Purchased" className="num">{money(billed)}</td>
+                            <td data-label="Paid" className="num">{money(paid)}</td>
+                            <td data-label="Balance owed" className="num">{owed > 0 ? <b className="red">{money(owed)}</b> : <span className="badge green">Settled</span>}</td>
+                            <td className="num cell-actions">
                               <div className="actions" style={{ justifyContent: "flex-end" }}>
                                 <Link className="quiet" href={`/suppliers/edit/?id=${s.id}`}>Edit</Link>
                                 <Link className="btn line small" href={`/suppliers/view/?id=${s.id}`}>Ledger</Link>

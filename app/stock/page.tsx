@@ -33,7 +33,8 @@ export default function Stock() {
   return (
     <>
       <Head title="Stock &amp; supplier credit">
-        <Link className="btn" href="/stock/add/">Add purchase</Link>
+        <Link className="btn" href="/stock/scan/">Scan bill</Link>
+        <Link className="btn line" href="/stock/add/">Add purchase</Link>
         <Link className="btn line" href="/stock/add/?opening=1">Opening stock</Link>
       </Head>
 
@@ -93,8 +94,8 @@ function Shelf() {
             );
           }
           return (
-            <div className="table-wrap">
-              <table className="data-table">
+            <div className="table-wrap" role="region" aria-label="Medicines on shelf" tabIndex={0}>
+              <table className="data-table stack">
                 <thead>
                   <tr>
                     <th>Medicine</th>
@@ -108,10 +109,10 @@ function Shelf() {
                     const warn = warning(s);
                     return (
                       <tr key={s.id}>
-                        <td><Link className="row-link" href={`/stock/view/?id=${s.id}`}>{s.name}</Link></td>
-                        <td>{warn ? <span className="badge red">{warn}</span> : <span className="badge green">OK</span>}</td>
-                        <td className="num"><b>{s.qty}</b> <small>{s.unit}</small></td>
-                        <td className="num"><Link className="btn line small" href={`/stock/view/?id=${s.id}`}>Manage</Link></td>
+                        <td className="cell-main"><Link className="row-link" href={`/stock/view/?id=${s.id}`}>{s.name}</Link></td>
+                        <td data-label="Status">{warn ? <span className="badge red">{warn}</span> : <span className="badge green">OK</span>}</td>
+                        <td data-label="On shelf" className="num"><span><b>{s.qty}</b> <small>{s.unit}</small></span></td>
+                        <td className="num cell-actions"><Link className="btn line small" href={`/stock/view/?id=${s.id}`}>Manage</Link></td>
                       </tr>
                     );
                   })}
@@ -168,8 +169,8 @@ function SupplierCredit() {
           <div style={{ display: "grid", gap: 20 }}>
             <section>
               <h2>Owed by supplier</h2>
-              <div className="table-wrap">
-                <table className="data-table">
+              <div className="table-wrap" role="region" aria-label="Owed by supplier" tabIndex={0}>
+                <table className="data-table stack">
                   <thead>
                     <tr>
                       <th>Supplier</th>
@@ -184,15 +185,15 @@ function SupplierCredit() {
                       const days = daysSince(s.oldest);
                       return (
                         <tr key={s.supplier}>
-                          <td><b>{s.supplier}</b></td>
-                          <td>{s.count}</td>
-                          <td>{date(s.oldest)}</td>
-                          <td>
+                          <td className="cell-main"><b>{s.supplier}</b></td>
+                          <td data-label="Unpaid invoices">{s.count}</td>
+                          <td data-label="Oldest invoice">{date(s.oldest)}</td>
+                          <td data-label="Days pending">
                             <span className={days > 30 ? "badge red" : days > 14 ? "badge gold" : "badge muted"}>
                               {days === 0 ? "Today" : `${days}d`}
                             </span>
                           </td>
-                          <td className="num"><b className="red">{money(s.total)}</b></td>
+                          <td data-label="Balance owed" className="num"><b className="red">{money(s.total)}</b></td>
                         </tr>
                       );
                     })}
@@ -203,8 +204,8 @@ function SupplierCredit() {
 
             <section>
               <h2>Unpaid invoices</h2>
-              <div className="table-wrap">
-                <table className="data-table">
+              <div className="table-wrap" role="region" aria-label="Unpaid invoices" tabIndex={0}>
+                <table className="data-table stack">
                   <thead>
                     <tr>
                       <th>Supplier</th>
@@ -221,12 +222,12 @@ function SupplierCredit() {
                       const balance = Math.max(0, Number(p.total) - Number(p.paid_amount ?? 0));
                       return (
                         <tr key={p.id}>
-                          <td><Link className="row-link" href={`/stock/purchase/?id=${p.id}`}>{p.supplier}</Link></td>
-                          <td>{p.invoice_no || "—"}</td>
-                          <td>{date(p.purchase_date)}</td>
-                          <td>{days === 0 ? "Today" : `${days} days`}</td>
-                          <td className="num"><b>{money(balance)}</b>{(p.paid_amount ?? 0) > 0 && <small style={{ display: "block" }}>of {money(p.total)}</small>}</td>
-                          <td className="num"><Link className="btn small" href={`/stock/purchase/?id=${p.id}`}>Settle / Pay</Link></td>
+                          <td className="cell-main"><Link className="row-link" href={`/stock/purchase/?id=${p.id}`}>{p.supplier}</Link></td>
+                          <td data-label="Invoice no">{p.invoice_no || "—"}</td>
+                          <td data-label="Date">{date(p.purchase_date)}</td>
+                          <td data-label="Age">{days === 0 ? "Today" : `${days} days`}</td>
+                          <td data-label="Amount" className="num"><span><b>{money(balance)}</b>{(p.paid_amount ?? 0) > 0 && <small style={{ display: "block" }}>of {money(p.total)}</small>}</span></td>
+                          <td className="num cell-actions"><Link className="btn small" href={`/stock/purchase/?id=${p.id}`}>Settle / Pay</Link></td>
                         </tr>
                       );
                     })}
@@ -252,8 +253,8 @@ function Purchases() {
       {(list) =>
         list.length ? (
           <>
-            <div className="table-wrap">
-              <table className="data-table">
+            <div className="table-wrap" role="region" aria-label="All purchases" tabIndex={0}>
+              <table className="data-table stack">
                 <thead>
                   <tr>
                     <th>Supplier</th>
@@ -267,10 +268,10 @@ function Purchases() {
                 <tbody>
                   {list.map((p) => (
                     <tr key={p.id} className={p.void_reason ? "off" : undefined}>
-                      <td><Link className="row-link" href={`/stock/purchase/?id=${p.id}`}>{p.supplier}</Link></td>
-                      <td>{date(p.purchase_date)}</td>
-                      <td>{p.invoice_no || "—"}</td>
-                      <td>
+                      <td className="cell-main"><Link className="row-link" href={`/stock/purchase/?id=${p.id}`}>{p.supplier}</Link></td>
+                      <td data-label="Date">{date(p.purchase_date)}</td>
+                      <td data-label="Invoice">{p.invoice_no || "—"}</td>
+                      <td data-label="Status">
                         {p.void_reason ? (
                           <span className="badge muted">Removed</span>
                         ) : p.paid_on ? (
@@ -279,8 +280,8 @@ function Purchases() {
                           <span className="badge red">Credit owed</span>
                         )}
                       </td>
-                      <td className="num"><b>{money(p.total)}</b></td>
-                      <td className="num"><Link className="btn line small" href={`/stock/purchase/?id=${p.id}`}>{p.paid_on || p.void_reason ? "Open" : "Pay"}</Link></td>
+                      <td data-label="Total" className="num"><b>{money(p.total)}</b></td>
+                      <td className="num cell-actions"><Link className="btn line small" href={`/stock/purchase/?id=${p.id}`}>{p.paid_on || p.void_reason ? "Open" : "Pay"}</Link></td>
                     </tr>
                   ))}
                 </tbody>
