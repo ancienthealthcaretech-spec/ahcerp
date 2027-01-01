@@ -19,7 +19,10 @@ export async function must<T>(query: PromiseLike<Result<T>>): Promise<NonNullabl
 export type Permission = "bill" | "cancel" | "stock" | "fees" | "money" | "settings" | "appointments" | "clinical";
 export type Role = "doctor" | "receptionist";
 export type Staff = { id: string; user_id: string | null; name: string; email: string; role: Role; active: boolean };
-export type Clinic = { id: string; name: string; address: string; phone: string; email: string; bill_prefix: string; bill_note: string };
+export type Clinic = {
+  id: string; name: string; address: string; phone: string; email: string;
+  bill_prefix: string; bill_note: string; gst_no?: string; state_code?: string;
+};
 export type Patient = {
   id: string; op_number?: string | null; name: string; phone: string; birth_year: number | null; place: string;
   gender?: string; blood_group?: string; address?: string; emergency_contact?: string; occupation?: string; referred_by?: string;
@@ -81,6 +84,7 @@ export type SupplierItemAlias = {
 export type Supplier = {
   id: string; name: string; phone: string; email: string; address: string;
   gst_no: string; dl_no: string; notes: string; active: boolean;
+  upi_id?: string; bank_name?: string; bank_account_no?: string; bank_ifsc?: string; bank_branch?: string;
 };
 export type SupplierPayment = {
   id: string; purchase_id: string; supplier_id: string | null; amount: number;
@@ -116,11 +120,28 @@ export type StockLevel = {
   id: string; name: string; unit: string; low_stock: number; price: number | null; active: boolean;
   qty: number; expired: number; next_expiry: string | null;
 };
-export type Batch = { id: string; batch_no: string; expiry: string | null; qty: number };
+export type Batch = {
+  id: string; batch_no: string; expiry: string | null; qty: number;
+  purchase_id?: string | null; item_id?: string; received?: number; cost?: number;
+  sl_no?: number | null; raw_name?: string; hsn_code?: string;
+  paid_qty?: number | null; free_qty?: number;
+  old_mrp?: number | null; mrp?: number | null; unit_price?: number | null;
+  gross_value?: number | null; discount_amt?: number | null;
+  gst_pct?: number | null; gst_amt?: number | null; net_value?: number | null;
+  unit_cost?: number | null;
+  items?: { id: string; name: string; unit: string; price: number | null } | null;
+};
+export type GstSlab = { rate: number; cgst?: number | null; sgst?: number | null };
 export type Purchase = {
   id: string; supplier: string; supplier_id?: string | null; invoice_no: string;
   purchase_date: string; total: number; paid_amount?: number; paid_on: string | null; void_reason: string | null;
-  bill_images?: string[]; taxable_value?: number | null; gst_amount?: number | null;
+  bill_images?: string[]; invoice_type?: string; bill_form?: string; state_code?: string;
+  old_balance?: number | null; printed_bill_amount?: number | null;
+  received_cash?: number | null; total_balance?: number | null;
+  discount_amount?: number | null; taxable_value?: number | null;
+  cgst_amount?: number | null; sgst_amount?: number | null; gst_amount?: number | null;
+  additional_discount?: number | null; grand_total?: number | null;
+  gst_summary?: GstSlab[]; amount_in_words?: string; terms?: string;
 };
 export type Recurring = { id: string; category: string; note: string; amount: number; active: boolean };
 export type Expense = {

@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { type FormEvent, useState } from "react";
 import { Field, Head, Loaded, Problem } from "@/components/ui";
 import { type Batch, db, must, type StockLevel } from "@/lib/db";
-import { date } from "@/lib/format";
+import { date, money } from "@/lib/format";
 import { useLoad, useSave } from "@/lib/hooks";
 
 export default function StockItemViewPage() {
@@ -12,7 +12,14 @@ export default function StockItemViewPage() {
   const data = useLoad(async () => {
     const [level, batches] = await Promise.all([
       must(db.from("stock_levels").select("*").eq("id", id).single()) as Promise<StockLevel>,
-      must(db.from("batches").select("id, batch_no, expiry, qty").eq("item_id", id).gt("qty", 0).order("expiry")) as Promise<Batch[]>,
+      must(
+        db
+          .from("batches")
+          .select("id, purchase_id, batch_no, expiry, qty, received, cost, unit_cost, paid_qty, free_qty, mrp, old_mrp, unit_price, discount_amt, gst_pct, hsn_code")
+          .eq("item_id", id)
+          .gt("qty", 0)
+          .order("expiry"),
+      ) as Promise<Batch[]>,
     ]);
     return { level, batches };
   }, id);
@@ -82,17 +89,46 @@ export default function StockItemViewPage() {
               <h2>Active batches</h2>
               {batches.length ? (
                 <ul className="rows">
-                  {batches.map((b) => (
-                    <li key={b.id}>
-                      <span>
-                        <b>{b.qty} {level.unit}</b>
-                        <small>{[b.batch_no && `Batch ${b.batch_no}`, b.expiry && `Expires ${date(b.expiry)}`].filter(Boolean).join(" · ") || "No batch details"}</small>
-                      </span>
-                      <button type="button" className="btn line small" onClick={() => { setSelected(b); setCount(String(b.qty)); }}>
-                        Correct count
-                      </button>
-                    </li>
-                  ))}
+                  {batches.map((b) => {
+                    const received = Number(b.received ?? b.qty) || 0;
+                    const effCost = b.unit_cost != null ? Number(b.unit_cost) : received > 0 ? Number(b.cost ?? 0) / received : 0;
+                    const sell = b.mrp != null ? Number(b.mrp) : level.price != null ? Number(level.price) : null;
+                    const margin = sell != null && sell > 0 && effCost > 0 ? ((sell - effCost) / sell) * 100 : null;
+                    return (
+                      <li key={b.id}>
+                        <span>
+                          <b>{b.qty} {level.unit}</b>
+                          <small>
+                            {[
+                              b.batch_no && `Batch ${b.batch_no}`,
+                              b.expiry && `Expires ${date(b.expiry)}`,
+                              b.free_qty ? `${b.paid_qty ?? received - b.free_qty} paid + ${b.free_qty} free` : "",
+                              b.hsn_code && `HSN ${b.hsn_code}`,
+                            ].filter(Boolean).join(" · ") || "No batch details"}
+                          </small>
+                          {(effCost > 0 || sell != null) && (
+                            <small style={{ display: "block" }}>
+                              {[
+                                effCost > 0 && `Buy ${money(effCost)}/unit`,
+                                sell != null && `MRP ${money(sell)}`,
+                                margin != null && `${margin.toFixed(1)}% margin`,
+                                b.gst_pct != null && `GST ${b.gst_pct}%`,
+                                b.discount_amt ? `Disc ${money(Number(b.discount_amt))}` : "",
+                              ].filter(Boolean).join(" · ")}
+                            </small>
+                          )}
+                        </span>
+                        <div className="actions">
+                          {b.purchase_id && (
+                            <Link className="quiet" href={`/stock/purchase/?id=${b.purchase_id}`}>Invoice</Link>
+                          )}
+                          <button type="button" className="btn line small" onClick={() => { setSelected(b); setCount(String(b.qty)); }}>
+                            Correct count
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               ) : <p className="empty">Nothing currently on the shelf.</p>}
             </section>

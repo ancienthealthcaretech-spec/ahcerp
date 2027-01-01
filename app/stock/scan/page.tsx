@@ -11,9 +11,11 @@ import {
   matchItem,
   matchSupplier,
   normalizeName,
+  normalizeScannedResponse,
   type ReviewLine,
   round2,
   type ScannedBill,
+  type ScannedBillResponse,
   totalMismatchWarning,
 } from "@/lib/billScan";
 import { db, type Item, must, type Supplier, type SupplierItemAlias } from "@/lib/db";
@@ -22,6 +24,21 @@ import { useLoad, useSave } from "@/lib/hooks";
 
 type PageImage = { key: string; name: string; mimeType: string; data: string; dataUrl: string };
 
+type InvoiceDraft = {
+  key: string;
+  requestId: string;
+  scanned: ScannedBill;
+  supplierId: string;
+  supplierName: string;
+  invoiceNo: string;
+  purchaseDate: string;
+  paid: boolean;
+  mode: string;
+  addGst: boolean;
+  lines: ReviewLine[];
+  savedPurchaseId: string | null;
+};
+
 export default function ScanBillPage() {
   const router = useRouter();
   const { can } = useMe();
@@ -29,18 +46,26 @@ export default function ScanBillPage() {
   const [activePage, setActivePage] = useState(0);
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState("");
-  const [scanned, setScanned] = useState<ScannedBill | null>(null);
-  const [request] = useState(uuid);
-
-  const [supplierId, setSupplierId] = useState("");
-  const [supplierName, setSupplierName] = useState("");
-  const [invoiceNo, setInvoiceNo] = useState("");
-  const [purchaseDate, setPurchaseDate] = useState(today());
-  const [paid, setPaid] = useState(false);
-  const [mode, setMode] = useState("bank");
-  const [addGst, setAddGst] = useState(false);
-  const [lines, setLines] = useState<ReviewLine[]>([]);
+  const [drafts, setDrafts] = useState<InvoiceDraft[]>([]);
+  const [activeIdx, setActiveIdx] = useState(0);
   const [duplicateId, setDuplicateId] = useState<string | null>(null);
+  const [scanBatchId, setScanBatchId] = useState(uuid);
+  const [uploadedPaths, setUploadedPaths] = useState<string[] | null>(null);
+  const [uploadWarning, setUploadWarning] = useState("");
+
+  const active = drafts[activeIdx] ?? null;
+  const scanned = active?.scanned ?? null;
+  const supplierId = active?.supplierId ?? "";
+  const supplierName = active?.supplierName ?? "";
+  const invoiceNo = active?.invoiceNo ?? "";
+  const purchaseDate = active?.purchaseDate ?? today();
+  const paid = active?.paid ?? false;
+  const mode = active?.mode ?? "bank";
+  const addGst = active?.addGst ?? false;
+  const lines = active?.lines ?? [];
+
+  const patchActive = (part: Partial<InvoiceDraft>) =>
+    setDrafts((prev) => prev.map((d, i) => (i === activeIdx ? { ...d, ...part } : d)));
 
   const [creatingItemKey, setCreatingItemKey] = useState<string | null>(null);
   const [newItemName, setNewItemName] = useState("");
@@ -96,7 +121,7 @@ export default function ScanBillPage() {
     e.target.value = "";
     if (!files.length) return;
     setScanError("");
-    const room = Math.max(0, 5 - pages.length);
+    const room = Math.max(0, 10 - pages.length);
     const picked = files.slice(0, room);
     try {
       const processed = await Promise.all(
@@ -106,24 +131,33 @@ export default function ScanBillPage() {
         }),
       );
       setPages((prev) => [...prev, ...processed]);
+      setUploadedPaths(null);
+      setUploadWarning("");
     } catch (err) {
-      setScanError(err instanceof Error ? err.message : "Could not load selected image.");
+      setScanError(err instanceof Error ? err.message : "Could not load selected file.");
     }
   };
 
-  const applyScanned = (bill: ScannedBill, items: Item[], suppliers: Supplier[], aliases: SupplierItemAlias[]) => {
+  const toDraft = (bill: ScannedBill, items: Item[], suppliers: Supplier[], aliases: SupplierItemAlias[]): InvoiceDraft => {
     const matchedSup = matchSupplier(bill.supplier, suppliers);
     const sid = matchedSup?.id ?? "";
-    setSupplierId(sid);
-    setSupplierName(matchedSup ? matchedSup.name : bill.supplier.name || "");
-    setInvoiceNo(bill.invoice_no || "");
-    setPurchaseDate(/^\d{4}-\d{2}-\d{2}$/.test(bill.invoice_date) && bill.invoice_date <= today() ? bill.invoice_date : today());
-    setScanned(bill);
-    setLines(
-      (bill.lines ?? []).map((l) => {
+    return {
+      key: uuid(),
+      requestId: uuid(),
+      scanned: bill,
+      supplierId: sid,
+      supplierName: matchedSup ? matchedSup.name : bill.supplier.name || "",
+      invoiceNo: bill.invoice_no || "",
+      purchaseDate: /^\d{4}-\d{2}-\d{2}$/.test(bill.invoice_date) && bill.invoice_date <= today() ? bill.invoice_date : today(),
+      paid: false,
+      mode: "bank",
+      addGst: false,
+      savedPurchaseId: null,
+      lines: (bill.lines ?? []).map((l) => {
         const m = matchItem(l.raw_name, items, aliases, sid);
         return {
           key: uuid(),
+          sl_no: l.sl_no ?? null,
           include: true,
           raw_name: l.raw_name,
           hsn: l.hsn || "",
@@ -133,15 +167,19 @@ export default function ScanBillPage() {
           free_qty: String(l.free_qty ?? 0),
           batch_no: l.batch_no || "",
           expiry: /^\d{4}-(0[1-9]|1[0-2])$/.test(l.expiry || "") ? l.expiry : "",
+          unit_price: l.unit_price != null ? String(l.unit_price) : "",
+          gross_value: l.gross_value != null ? String(l.gross_value) : "",
+          discount_amt: l.discount_amt != null ? String(l.discount_amt) : "",
           net_value: String(l.net_value ?? l.gross_value ?? 0),
           gst_pct: l.gst_pct != null ? String(l.gst_pct) : "",
+          gst_amt: l.gst_amt != null ? String(l.gst_amt) : "",
           mrp: l.mrp != null ? String(l.mrp) : "",
           old_mrp: l.old_mrp != null ? String(l.old_mrp) : "",
           update_mrp: false,
           confidence: l.confidence || "medium",
         };
       }),
-    );
+    };
   };
 
   const runScan = async () => {
@@ -149,7 +187,7 @@ export default function ScanBillPage() {
     setScanning(true);
     setScanError("");
     try {
-      const { data, error: fnErr } = await db.functions.invoke<ScannedBill & { error?: string }>("scan-bill", {
+      const { data, error: fnErr } = await db.functions.invoke<ScannedBillResponse>("scan-bill", {
         body: { images: pages.map((p) => ({ mimeType: p.mimeType, data: p.data })) },
       });
       if (fnErr) {
@@ -170,7 +208,13 @@ export default function ScanBillPage() {
         throw new Error(serverMsg || fnErr.message || "Could not reach the bill scanner service.");
       }
       if (!data || data.error) throw new Error(data?.error || "Could not extract data from this bill.");
-      applyScanned(data, allItems, allSuppliers, ref.data.aliases);
+      const bills = normalizeScannedResponse(data);
+      if (!bills.length) throw new Error("No invoices were detected in these file(s).");
+      setDrafts(bills.map((b) => toDraft(b, allItems, allSuppliers, ref.data!.aliases)));
+      setActiveIdx(0);
+      setScanBatchId(uuid());
+      setUploadedPaths(null);
+      setUploadWarning("");
     } catch (err) {
       setScanError(
         err instanceof Error
@@ -183,7 +227,11 @@ export default function ScanBillPage() {
   };
 
   const updateLine = (key: string, part: Partial<ReviewLine>) =>
-    setLines((prev) => prev.map((l) => (l.key === key ? { ...l, ...part } : l)));
+    setDrafts((prev) =>
+      prev.map((d, i) =>
+        i === activeIdx ? { ...d, lines: d.lines.map((l) => (l.key === key ? { ...l, ...part } : l)) } : d,
+      ),
+    );
 
   const createSupplier = () => {
     if (!scanned?.supplier.name.trim()) return;
@@ -193,16 +241,20 @@ export default function ScanBillPage() {
           .from("suppliers")
           .insert({
             name: scanned.supplier.name.trim(),
-            gst_no: scanned.supplier.gst_no.trim(),
-            phone: scanned.supplier.phone.trim(),
-            address: scanned.supplier.address.trim(),
+            gst_no: (scanned.supplier.gst_no || "").trim(),
+            phone: (scanned.supplier.phone || "").trim(),
+            address: (scanned.supplier.address || "").trim(),
+            upi_id: (scanned.supplier.upi_id || "").trim(),
+            bank_name: (scanned.supplier.bank_name || "").trim(),
+            bank_account_no: (scanned.supplier.bank_account_no || "").trim(),
+            bank_ifsc: (scanned.supplier.bank_ifsc || "").trim(),
+            bank_branch: (scanned.supplier.bank_branch || "").trim(),
           })
           .select("*")
           .single(),
       )) as Supplier;
       setExtraSuppliers((prev) => [...prev, created]);
-      setSupplierId(created.id);
-      setSupplierName(created.name);
+      patchActive({ supplierId: created.id, supplierName: created.name });
     });
   };
 
@@ -244,33 +296,36 @@ export default function ScanBillPage() {
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!included.length) return;
-    if (unmatchedCount > 0) return;
+    if (!active || active.savedPurchaseId || !included.length || unmatchedCount > 0) return;
+
+    const currentIdx = activeIdx;
+    const currentDraft = active;
 
     void save(async () => {
       const payload = buildAddStockPayload({
-        requestId: request,
-        supplierId,
-        supplierName,
-        invoiceNo,
-        purchaseDate,
-        paid,
-        mode,
-        addGst,
-        lines,
+        requestId: currentDraft.requestId,
+        supplierId: currentDraft.supplierId,
+        supplierName: currentDraft.supplierName,
+        invoiceNo: currentDraft.invoiceNo,
+        purchaseDate: currentDraft.purchaseDate,
+        paid: currentDraft.paid,
+        mode: currentDraft.mode,
+        addGst: currentDraft.addGst,
+        lines: currentDraft.lines,
+        meta: currentDraft.scanned,
       });
       await must(db.rpc("add_stock", { p: payload }));
 
       // Fetch the created purchase ID for optional metadata & redirect
-      const pur = await db.from("purchases").select("id").eq("request_id", request).maybeSingle();
-      const purchaseId = pur.data?.id;
+      const pur = await db.from("purchases").select("id").eq("request_id", currentDraft.requestId).maybeSingle();
+      const purchaseId = pur.data?.id ?? null;
 
       // Save confirmed aliases for future scans (best-effort)
-      if (supplierId) {
+      if (currentDraft.supplierId) {
         const aliasRows = included
           .filter((l) => l.raw_name.trim() && l.item_id)
           .map((l) => ({
-            supplier_id: supplierId,
+            supplier_id: currentDraft.supplierId,
             raw_name: normalizeName(l.raw_name),
             item_id: l.item_id,
           }))
@@ -280,35 +335,53 @@ export default function ScanBillPage() {
         }
       }
 
-      // Apply opt-in MRP updates
+      // Apply opt-in MRP updates & backfill blank HSN codes
       for (const l of included) {
-        if (l.update_mrp && l.mrp && Number(l.mrp) > 0 && l.item_id) {
-          await db.from("items").update({ price: Number(l.mrp) }).eq("id", l.item_id);
+        if (!l.item_id) continue;
+        const patch: Record<string, unknown> = {};
+        if (l.update_mrp && l.mrp && Number(l.mrp) > 0) patch.price = Number(l.mrp);
+        const existing = allItems.find((i) => i.id === l.item_id);
+        if (l.hsn.trim() && existing && !existing.hsn_code) patch.hsn_code = l.hsn.trim();
+        if (Object.keys(patch).length) await db.from("items").update(patch).eq("id", l.item_id);
+      }
+
+      // Upload scanned PDF/images once per scan batch and attach the exact file path(s) to every invoice
+      if (purchaseId && pages.length > 0) {
+        let paths = uploadedPaths;
+        if (!paths) {
+          const nextPaths: string[] = [];
+          const errs: string[] = [];
+          for (let i = 0; i < pages.length; i += 1) {
+            const p = pages[i];
+            if (!p.data) continue;
+            const ext = p.mimeType === "application/pdf" ? "pdf" : "jpg";
+            const safeName = `${scanBatchId}/page-${i + 1}.${ext}`;
+            const bytes = Uint8Array.from(atob(p.data), (c) => c.charCodeAt(0));
+            const up = await db.storage.from("supplier-bills").upload(safeName, bytes, { contentType: p.mimeType, upsert: true });
+            if (up.error) errs.push(up.error.message);
+            else nextPaths.push(safeName);
+          }
+          if (errs.length) setUploadWarning(`Could not save uploaded file(s) to Storage: ${errs[0]}`);
+          else setUploadWarning("");
+          paths = nextPaths;
+          if (nextPaths.length === pages.length) setUploadedPaths(nextPaths);
+        }
+        if (paths.length) {
+          const linkErr = await db.from("purchases").update({ bill_images: paths }).eq("id", purchaseId);
+          if (linkErr.error) setUploadWarning(`Invoice saved, but could not link the uploaded file: ${linkErr.error.message}`);
         }
       }
 
-      // Best-effort tax metadata & Storage archive of scanned photos
-      if (purchaseId) {
-        const uploadedPaths: string[] = [];
-        for (let i = 0; i < pages.length; i += 1) {
-          const p = pages[i];
-          if (!p.data) continue;
-          const path = `${purchaseId}/page-${i + 1}.jpg`;
-          const bytes = Uint8Array.from(atob(p.data), (c) => c.charCodeAt(0));
-          const up = await db.storage.from("supplier-bills").upload(path, bytes, { contentType: p.mimeType, upsert: true });
-          if (!up.error) uploadedPaths.push(path);
-        }
-        const gstTotal = (scanned?.cgst ?? 0) + (scanned?.sgst ?? 0);
-        const meta: Record<string, unknown> = {};
-        if (scanned?.taxable_value != null) meta.taxable_value = scanned.taxable_value;
-        if (gstTotal > 0) meta.gst_amount = round2(gstTotal);
-        if (uploadedPaths.length) meta.bill_images = uploadedPaths;
-        if (Object.keys(meta).length) await db.from("purchases").update(meta).eq("id", purchaseId);
-        router.push(`/stock/purchase/?id=${purchaseId}`);
+      if (drafts.length === 1) {
+        router.push(purchaseId ? `/stock/purchase/?id=${purchaseId}` : currentDraft.paid ? "/stock/?tab=purchases" : "/stock/?tab=credit");
         return;
       }
 
-      router.push(paid ? "/stock/?tab=purchases" : "/stock/?tab=credit");
+      // Multi-invoice mode: mark this draft saved and jump to the next unsaved invoice
+      const nextDrafts = drafts.map((d, i) => (i === currentIdx ? { ...d, savedPurchaseId: purchaseId ?? "saved" } : d));
+      setDrafts(nextDrafts);
+      const nextUnsaved = nextDrafts.findIndex((d, i) => i !== currentIdx && !d.savedPurchaseId);
+      if (nextUnsaved !== -1) setActiveIdx(nextUnsaved);
     });
   };
 
@@ -328,7 +401,7 @@ export default function ScanBillPage() {
               <section className="card">
                 <h2>1. Take photo or upload invoice pages</h2>
                 <p className="soft">
-                  Supports single or multi-page GST supplier invoices (up to 5 pages). Review every extracted item before stock is added.
+                  Supports single or multi-page GST invoices and PDFs containing multiple invoices (up to 10 files). Review every extracted invoice before stock is added.
                 </p>
 
                 <div className="actions">
@@ -379,6 +452,46 @@ export default function ScanBillPage() {
               </section>
             ) : (
               <form onSubmit={submit} style={{ gap: 20 }}>
+                {drafts.length > 1 && (
+                  <section className="card">
+                    <div className="head">
+                      <h2>Found {drafts.length} invoices ({drafts.filter((d) => d.savedPurchaseId).length} saved)</h2>
+                      <button type="button" className="btn line small" onClick={() => setDrafts([])}>
+                        Rescan
+                      </button>
+                    </div>
+                    <div className="actions" style={{ flexWrap: "wrap", gap: 8 }}>
+                      {drafts.map((d, idx) => {
+                        const dTotal = round2(d.lines.filter((l) => l.include).reduce((n, l) => n + lineCost(l, d.addGst), 0));
+                        const dUnmatched = d.lines.filter((l) => l.include && !l.item_id).length;
+                        return (
+                          <button
+                            key={d.key}
+                            type="button"
+                            className={`btn small ${idx === activeIdx ? "" : "line"}`}
+                            onClick={() => setActiveIdx(idx)}
+                          >
+                            {d.invoiceNo || `Invoice ${idx + 1}`} · {money(dTotal)}
+                            {d.savedPurchaseId ? " ✓" : dUnmatched > 0 ? ` (${dUnmatched}?)` : ""}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
+
+                {active?.savedPurchaseId && (
+                  <div className="card" style={{ borderLeft: "4px solid var(--green)", background: "var(--green-soft)" }}>
+                    <div className="head">
+                      <b>Invoice {invoiceNo || activeIdx + 1} saved</b>
+                      {active.savedPurchaseId !== "saved" && (
+                        <Link className="btn line small" href={`/stock/purchase/?id=${active.savedPurchaseId}`}>
+                          View saved purchase
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+                )}
                 {duplicateId && (
                   <div className="problem" role="alert">
                     Invoice <b>{invoiceNo}</b> already exists for this supplier.{" "}
@@ -417,7 +530,7 @@ export default function ScanBillPage() {
                             Page {idx + 1}
                           </button>
                         ))}
-                        <button type="button" className="btn line small" onClick={() => setScanned(null)}>
+                        <button type="button" className="btn line small" onClick={() => setDrafts([])}>
                           Rescan
                         </button>
                       </div>
@@ -450,8 +563,7 @@ export default function ScanBillPage() {
                         onChange={(e) => {
                           const sid = e.target.value;
                           const s = allSuppliers.find((x) => x.id === sid);
-                          setSupplierId(sid);
-                          if (s) setSupplierName(s.name);
+                          patchActive({ supplierId: sid, ...(s ? { supplierName: s.name } : {}) });
                         }}
                       >
                         <option value="">— Not in directory —</option>
@@ -459,28 +571,45 @@ export default function ScanBillPage() {
                       </select>
                     </Field>
                     <Field label="Supplier name">
-                      <input required={!supplierId} value={supplierName} onChange={(e) => setSupplierName(e.target.value)} />
+                      <input required={!supplierId} value={supplierName} onChange={(e) => patchActive({ supplierName: e.target.value })} />
                     </Field>
                     <Field label="Invoice no">
-                      <input value={invoiceNo} onChange={(e) => setInvoiceNo(e.target.value)} />
+                      <input value={invoiceNo} onChange={(e) => patchActive({ invoiceNo: e.target.value })} />
                     </Field>
                     <Field label="Invoice date">
-                      <input type="date" required max={today()} value={purchaseDate} onChange={(e) => setPurchaseDate(e.target.value)} />
+                      <input type="date" required max={today()} value={purchaseDate} onChange={(e) => patchActive({ purchaseDate: e.target.value })} />
                     </Field>
                   </div>
                   <div className="actions" style={{ gap: 18 }}>
                     <label className="check">
-                      <input type="checkbox" checked={paid} onChange={(e) => setPaid(e.target.checked)} />
+                      <input type="checkbox" checked={paid} onChange={(e) => patchActive({ paid: e.target.checked })} />
                       Already paid
                     </label>
                     {!paid && <span className="badge gold">Will be tracked under Supplier credit</span>}
-                    {scanned.old_balance != null && scanned.old_balance > 0 && (
-                      <small>Printed old balance (ignored): {money(scanned.old_balance)}</small>
-                    )}
                   </div>
+                  {(scanned.invoice_type || scanned.supplier.gst_no || scanned.supplier.upi_id || scanned.supplier.bank_account_no || scanned.old_balance != null || scanned.received_cash != null || scanned.total_balance != null || scanned.taxable_value != null) && (
+                    <dl className="note-grid" style={{ marginTop: 8 }}>
+                      {scanned.invoice_type && <div><dt>Type</dt><dd>{scanned.invoice_type}</dd></div>}
+                      {scanned.supplier.gst_no && <div><dt>Supplier GSTIN</dt><dd>{scanned.supplier.gst_no}</dd></div>}
+                      {scanned.supplier.upi_id && <div><dt>Supplier UPI</dt><dd>{scanned.supplier.upi_id}</dd></div>}
+                      {scanned.supplier.bank_account_no && (
+                        <div>
+                          <dt>Bank details</dt>
+                          <dd>{[scanned.supplier.bank_name, scanned.supplier.bank_account_no, scanned.supplier.bank_ifsc, scanned.supplier.bank_branch].filter(Boolean).join(" · ")}</dd>
+                        </div>
+                      )}
+                      {scanned.taxable_value != null && <div><dt>Taxable value</dt><dd>{money(scanned.taxable_value)}</dd></div>}
+                      {(scanned.cgst != null || scanned.sgst != null) && (
+                        <div><dt>CGST / SGST</dt><dd>{money(scanned.cgst ?? 0)} / {money(scanned.sgst ?? 0)}</dd></div>
+                      )}
+                      {scanned.old_balance != null && <div><dt>Old balance (printed)</dt><dd>{money(scanned.old_balance)}</dd></div>}
+                      {scanned.received_cash != null && <div><dt>Received cash (printed)</dt><dd>{money(scanned.received_cash)}</dd></div>}
+                      {scanned.total_balance != null && <div><dt>Total balance (printed)</dt><dd>{money(scanned.total_balance)}</dd></div>}
+                    </dl>
+                  )}
                   {paid && (
                     <div style={{ maxWidth: 280 }}>
-                      <Field label="Paid by"><Mode bank value={mode} onChange={setMode} /></Field>
+                      <Field label="Paid by"><Mode bank value={mode} onChange={(v) => patchActive({ mode: v })} /></Field>
                     </div>
                   )}
                 </section>
@@ -489,7 +618,7 @@ export default function ScanBillPage() {
                   <div className="head">
                     <h2>Review extracted medicines ({included.length})</h2>
                     <label className="check" style={{ minHeight: 34, fontSize: 13.5 }}>
-                      <input type="checkbox" checked={addGst} onChange={(e) => setAddGst(e.target.checked)} />
+                      <input type="checkbox" checked={addGst} onChange={(e) => patchActive({ addGst: e.target.checked })} />
                       Add GST % on top of line net value
                     </label>
                   </div>
@@ -504,7 +633,8 @@ export default function ScanBillPage() {
                           <th>Free</th>
                           <th>Batch</th>
                           <th>Expiry</th>
-                          <th className="num">MRP</th>
+                          <th className="num">Buy / unit</th>
+                          <th className="num">MRP (Sell)</th>
                           <th className="num">Line cost</th>
                         </tr>
                       </thead>
@@ -585,18 +715,50 @@ export default function ScanBillPage() {
                                   style={{ width: 122, minHeight: 36, borderRadius: 8, border: "1px solid #bfb8aa", padding: "4px 6px" }}
                                 />
                               </td>
-                              <td className="num" style={{ minWidth: 110 }}>
-                                <div>{l.mrp ? money(Number(l.mrp)) : "—"}</div>
-                                {mrpDiff && (
-                                  <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11.5, color: "var(--soft)" }}>
-                                    <input
-                                      type="checkbox"
-                                      checked={l.update_mrp}
-                                      onChange={(e) => updateLine(l.key, { update_mrp: e.target.checked })}
-                                    />
-                                    Update ({matchedItem.price != null ? money(matchedItem.price) : "unset"})
-                                  </label>
-                                )}
+                              <td className="num" style={{ minWidth: 96 }}>
+                                {(() => {
+                                  const totalQty = (Number(l.qty) || 0) + (Number(l.free_qty) || 0);
+                                  const effUnit = totalQty > 0 ? lineCost(l, addGst) / totalQty : 0;
+                                  return (
+                                    <>
+                                      <div>{effUnit > 0 ? money(effUnit) : l.unit_price ? money(Number(l.unit_price)) : "—"}</div>
+                                      {l.discount_amt && Number(l.discount_amt) > 0 && (
+                                        <small style={{ display: "block" }}>Disc {money(Number(l.discount_amt))}</small>
+                                      )}
+                                    </>
+                                  );
+                                })()}
+                              </td>
+                              <td className="num" style={{ minWidth: 116 }}>
+                                {(() => {
+                                  const mrpNum = Number(l.mrp) || 0;
+                                  const totalQty = (Number(l.qty) || 0) + (Number(l.free_qty) || 0);
+                                  const effUnit = totalQty > 0 ? lineCost(l, addGst) / totalQty : 0;
+                                  const margin = mrpNum > 0 && effUnit > 0 ? ((mrpNum - effUnit) / mrpNum) * 100 : null;
+                                  return (
+                                    <>
+                                      <div>{l.mrp ? money(mrpNum) : "—"}</div>
+                                      {l.old_mrp && Number(l.old_mrp) > 0 && Number(l.old_mrp) !== mrpNum && (
+                                        <small style={{ display: "block" }}>Old {money(Number(l.old_mrp))}</small>
+                                      )}
+                                      {margin != null && (
+                                        <small style={{ display: "block", color: margin >= 0 ? "var(--green)" : "var(--red)" }}>
+                                          {margin.toFixed(1)}% margin
+                                        </small>
+                                      )}
+                                      {mrpDiff && (
+                                        <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11.5, color: "var(--soft)" }}>
+                                          <input
+                                            type="checkbox"
+                                            checked={l.update_mrp}
+                                            onChange={(e) => updateLine(l.key, { update_mrp: e.target.checked })}
+                                          />
+                                          Update ({matchedItem.price != null ? money(matchedItem.price) : "unset"})
+                                        </label>
+                                      )}
+                                    </>
+                                  );
+                                })()}
                               </td>
                               <td className="num" style={{ width: 115 }}>
                                 <input
@@ -629,12 +791,22 @@ export default function ScanBillPage() {
                   </div>
                 )}
 
+                {uploadWarning && (
+                  <div className="problem" role="alert">{uploadWarning}</div>
+                )}
+
                 <Problem>{error}</Problem>
 
                 <div className="form-actions">
                   <Link className="btn line" href="/stock/">Cancel</Link>
-                  <button className="btn" disabled={busy || !included.length || unmatchedCount > 0}>
-                    {busy ? "Saving…" : paid ? "Confirm & add stock" : "Confirm & save on credit"}
+                  <button className="btn" disabled={busy || Boolean(active?.savedPurchaseId) || !included.length || unmatchedCount > 0}>
+                    {active?.savedPurchaseId
+                      ? "Already saved"
+                      : busy
+                        ? "Saving…"
+                        : paid
+                          ? "Confirm & add stock"
+                          : "Confirm & save on credit"}
                   </button>
                 </div>
               </form>

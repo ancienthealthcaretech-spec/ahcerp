@@ -15,15 +15,24 @@ const corsHeaders = {
 };
 
 const SYSTEM_PROMPT = `You are an expert OCR and data extraction assistant for Indian Ayurvedic and pharmacy supplier tax invoices (GST invoices).
-Extract all details from the provided bill image(s) into the exact JSON schema requested.
+Extract all details from the provided bill image(s) or PDF file(s) into the exact JSON schema requested.
 
 Rules:
-- Read every line item across all provided images. If multiple pages overlap, avoid duplicating identical rows.
+- The uploaded image(s) or PDF(s) may contain ONE invoice (single or multi-page) OR MULTIPLE SEPARATE invoices in the same file.
+- Group pages into separate entries in "invoices":
+  - Merge pages that belong to the SAME invoice (matching invoice_no and supplier, or a continuation page with no new invoice header) and avoid duplicating identical rows.
+  - Start a NEW entry in "invoices" whenever a page shows a different invoice_no or a different supplier.
+- If there is only one invoice, return "invoices" with 1 item.
 - Normalize dates to YYYY-MM-DD (e.g. "29-Dec-2026" -> "2026-12-29").
-- Keep GSTIN, invoice numbers, phone numbers, and HSN codes exact.
-- Ignore "Old Balance", "Received Cash", and "Total Balance" when calculating "bill_amount" — use "This Bill Amt" / "Grand Total" / "Invoice Total" instead (still put Old Balance in "old_balance" if present).
+- Keep GSTIN, invoice numbers, phone numbers, UPI IDs, bank account numbers, IFSC codes, and HSN codes exact.
+- Extract supplier payment details if printed (UPI ID near the QR code, bank name, account number, IFSC, branch).
+- Ignore "Old Balance", "Received Cash", and "Total Balance" when calculating "bill_amount" — use "This Bill Amt" / "Grand Total" / "Invoice Total" instead (still put all of them in their own fields if present).
+- Extract "gst_summary" slab rows (Nil/0, 5, 12, 18, 28) if printed with CGST/SGST values.
+- Extract "amount_in_words" and "terms" (Terms And Condition) if visible.
 - For each line item:
+  - "sl_no": printed serial number as an integer or null.
   - "raw_name": exact printed product name (preserve brand/pack size hints).
+  - "hsn": printed HSN code (empty string if blank).
   - "qty": paid/billed quantity as a number.
   - "free_qty": free/scheme quantity as a number (0 if blank).
   - "old_mrp": number or null.
@@ -32,6 +41,7 @@ Rules:
   - "gross_value": number or null.
   - "discount_amt": cash discount amount or null.
   - "gst_pct": GST percentage as a number (e.g. 5, 12, 18) or null.
+  - "gst_amt": GST rupee amount for this line if printed, else null.
   - "net_value": printed line net value / total as a number (fallback to gross_value if missing).
   - "batch_no": string (empty string if not printed on the bill).
   - "expiry": "YYYY-MM" string if printed, else empty string.
@@ -42,7 +52,7 @@ Rules:
   - Batch or expiry is missing.
 - Never invent numbers that are not visible on the bill.`;
 
-const RESPONSE_SCHEMA = {
+const INVOICE_SCHEMA = {
   type: "OBJECT",
   properties: {
     supplier: {
@@ -52,21 +62,49 @@ const RESPONSE_SCHEMA = {
         gst_no: { type: "STRING" },
         phone: { type: "STRING" },
         address: { type: "STRING" },
+        upi_id: { type: "STRING" },
+        bank_name: { type: "STRING" },
+        bank_account_no: { type: "STRING" },
+        bank_ifsc: { type: "STRING" },
+        bank_branch: { type: "STRING" },
       },
       required: ["name", "gst_no", "phone", "address"],
     },
     invoice_no: { type: "STRING" },
     invoice_date: { type: "STRING" },
+    invoice_type: { type: "STRING" },
+    bill_form: { type: "STRING" },
+    state_code: { type: "STRING" },
     bill_amount: { type: "NUMBER", nullable: true },
+    discount_amount: { type: "NUMBER", nullable: true },
     taxable_value: { type: "NUMBER", nullable: true },
     cgst: { type: "NUMBER", nullable: true },
     sgst: { type: "NUMBER", nullable: true },
+    additional_discount: { type: "NUMBER", nullable: true },
+    grand_total: { type: "NUMBER", nullable: true },
     old_balance: { type: "NUMBER", nullable: true },
+    received_cash: { type: "NUMBER", nullable: true },
+    total_balance: { type: "NUMBER", nullable: true },
+    gst_summary: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          rate: { type: "NUMBER" },
+          cgst: { type: "NUMBER", nullable: true },
+          sgst: { type: "NUMBER", nullable: true },
+        },
+        required: ["rate"],
+      },
+    },
+    amount_in_words: { type: "STRING" },
+    terms: { type: "STRING" },
     lines: {
       type: "ARRAY",
       items: {
         type: "OBJECT",
         properties: {
+          sl_no: { type: "INTEGER", nullable: true },
           raw_name: { type: "STRING" },
           hsn: { type: "STRING" },
           qty: { type: "NUMBER" },
@@ -77,6 +115,7 @@ const RESPONSE_SCHEMA = {
           gross_value: { type: "NUMBER", nullable: true },
           discount_amt: { type: "NUMBER", nullable: true },
           gst_pct: { type: "NUMBER", nullable: true },
+          gst_amt: { type: "NUMBER", nullable: true },
           net_value: { type: "NUMBER" },
           batch_no: { type: "STRING" },
           expiry: { type: "STRING" },
@@ -88,6 +127,17 @@ const RESPONSE_SCHEMA = {
     warnings: { type: "ARRAY", items: { type: "STRING" } },
   },
   required: ["supplier", "invoice_no", "invoice_date", "lines", "warnings"],
+};
+
+const RESPONSE_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    invoices: {
+      type: "ARRAY",
+      items: INVOICE_SCHEMA,
+    },
+  },
+  required: ["invoices"],
 };
 
 function json(body: unknown, status = 200) {
@@ -130,13 +180,13 @@ Deno.serve(async (req) => {
   }
 
   const images = body.images ?? [];
-  if (!images.length || images.length > 5) {
-    return json({ error: "Upload between 1 and 5 bill pages." }, 400);
+  if (!images.length || images.length > 10) {
+    return json({ error: "Upload between 1 and 10 bill files/pages." }, 400);
   }
 
   const model = Deno.env.get("GEMINI_MODEL") || "gemini-3.5-flash-lite";
   const parts = [
-    { text: "Extract all supplier header info, invoice totals, and medicine line items from these bill image(s)." },
+    { text: "Extract every supplier invoice found in these file(s)/image(s). Group pages belonging to the same invoice together and separate distinct invoices into separate items in the 'invoices' array." },
     ...images.map((img) => ({
       inlineData: {
         mimeType: img.mimeType || "image/jpeg",

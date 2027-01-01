@@ -88,6 +88,11 @@ export default function SupplierViewPage() {
                 <div><dt>GST No</dt><dd>{s.gst_no || "—"}</dd></div>
                 <div><dt>DL No</dt><dd>{s.dl_no || "—"}</dd></div>
                 <div><dt>Address</dt><dd>{s.address || "—"}</dd></div>
+                {s.upi_id && <div><dt>UPI ID</dt><dd>{s.upi_id}</dd></div>}
+                {s.bank_name && <div><dt>Bank</dt><dd>{s.bank_name}</dd></div>}
+                {s.bank_account_no && <div><dt>Account no</dt><dd>{s.bank_account_no}</dd></div>}
+                {s.bank_ifsc && <div><dt>IFSC</dt><dd>{s.bank_ifsc}</dd></div>}
+                {s.bank_branch && <div><dt>Branch</dt><dd>{s.bank_branch}</dd></div>}
                 <div><dt>Notes</dt><dd>{s.notes || "—"}</dd></div>
               </dl>
             </section>
