@@ -38,8 +38,7 @@ export function ItemEditor({
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const row = {
-      kind,
+    const common = {
       category: f.category.trim(),
       name: f.name.trim(),
       unit: f.unit.trim(),
@@ -48,10 +47,11 @@ export function ItemEditor({
       low_stock: Number(f.low_stock || 0),
       reorder_qty: Number(f.reorder_qty || 0),
       preferred_supplier_id: kind === "medicine" ? f.preferred_supplier_id || null : null,
-      active: f.active,
     };
     const table = db.from("items");
-    const ok = await save(() => must(item ? table.update(row).eq("id", item.id) : table.insert(row)));
+    const ok = await save(() =>
+      must(item ? table.update({ ...common, active: f.active }).eq("id", item.id) : table.insert({ ...common, kind })),
+    );
     if (ok) onSaved();
   };
 
