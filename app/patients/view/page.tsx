@@ -118,8 +118,13 @@ export default function PatientPage() {
                   </div>
                 )}
                 <dl className="note-grid">
-                  <div><dt>Prakruthi</dt><dd>{p.prakruthi || "Not assessed"}</dd></div>
                   <div><dt>OP number</dt><dd>{p.op_number || "—"}</dd></div>
+                  <div><dt>Phone</dt><dd>{p.phone || "—"}</dd></div>
+                  <div><dt>Age / Gender</dt><dd>{[age !== null && `${age} yrs`, genderName(p.gender)].filter(Boolean).join(" · ") || "—"}</dd></div>
+                  <div><dt>Blood group</dt><dd>{p.blood_group || "—"}</dd></div>
+                  <div><dt>Place</dt><dd>{p.place || "—"}</dd></div>
+                  <div><dt>Prakruthi</dt><dd>{p.prakruthi || "Not assessed"}</dd></div>
+                  <div><dt>Allergies</dt><dd>{p.allergies || "None recorded"}</dd></div>
                   <div><dt>Chronic conditions</dt><dd>{p.chronic_conditions || "None recorded"}</dd></div>
                   <div><dt>Current medications</dt><dd>{p.current_meds || "None recorded"}</dd></div>
                   <div><dt>Past history</dt><dd>{p.past_history || "None recorded"}</dd></div>
@@ -154,6 +159,9 @@ export default function PatientPage() {
                                 {[
                                   date(c.consult_date),
                                   c.dosha_state,
+                                  c.bp && `BP ${c.bp}`,
+                                  c.weight_kg && `${c.weight_kg} kg`,
+                                  c.pain_score != null && `Pain ${c.pain_score}/10`,
                                   c.follow_up_date && `Follow-up: ${date(c.follow_up_date)}`,
                                   c.staff?.name,
                                 ].filter(Boolean).join(" · ")}

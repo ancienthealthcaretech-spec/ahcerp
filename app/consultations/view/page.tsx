@@ -17,7 +17,7 @@ export default function ConsultationViewPage() {
       must(
         db
           .from("consultations")
-          .select("*, patients(id, name, phone, op_number, birth_year, gender, prakruthi, allergies), staff(name)")
+          .select("*, patients(id, name, phone, place, op_number, birth_year, gender, blood_group, prakruthi, vata_pct, pitta_pct, kapha_pct, allergies, chronic_conditions, past_history, current_meds), staff(name)")
           .eq("id", id)
           .single(),
       ) as Promise<Consultation>,
@@ -32,13 +32,6 @@ export default function ConsultationViewPage() {
     return { consult, rx: rxList[0] ?? null };
   }, id);
 
-  const print = (c: Consultation) => {
-    const title = document.title;
-    document.title = `Consultation ${c.patients?.name ?? ""} ${c.consult_date}`;
-    window.print();
-    document.title = title;
-  };
-
   return (
     <Loaded from={data}>
       {({ consult: c, rx }) => {
@@ -50,6 +43,7 @@ export default function ConsultationViewPage() {
           c.weight_kg && `Wt ${c.weight_kg} kg`,
           c.height_cm && `Ht ${c.height_cm} cm`,
           c.spo2 && `SpO2 ${c.spo2}%`,
+          c.pain_score != null && `Pain ${c.pain_score}/10`,
         ].filter(Boolean);
         const ashta = [
           ["Nadi", c.nadi],
@@ -61,6 +55,15 @@ export default function ConsultationViewPage() {
           ["Drik", c.drik],
           ["Akriti", c.akriti],
         ].filter(([, v]) => v);
+        const doshaPct =
+          (c.patients?.vata_pct ?? 0) + (c.patients?.pitta_pct ?? 0) + (c.patients?.kapha_pct ?? 0) > 0
+            ? `V:${c.patients?.vata_pct ?? 0}% P:${c.patients?.pitta_pct ?? 0}% K:${c.patients?.kapha_pct ?? 0}%`
+            : "";
+        const background = [
+          c.patients?.chronic_conditions && `Chronic: ${c.patients.chronic_conditions}`,
+          c.patients?.current_meds && `Current meds: ${c.patients.current_meds}`,
+          c.patients?.past_history && `Past history: ${c.patients.past_history}`,
+        ].filter(Boolean);
 
         return (
           <>
@@ -92,7 +95,15 @@ export default function ConsultationViewPage() {
                   <b>{c.patients?.name}</b>
                   {c.patients?.op_number && <> ({c.patients.op_number})</>}
                   <br />
-                  {[age !== null && `${age} yrs`, genderName(c.patients?.gender), c.patients?.prakruthi && `Prakruthi: ${c.patients.prakruthi}`].filter(Boolean).join(" · ")}
+                  {[
+                    age !== null && `${age} yrs`,
+                    genderName(c.patients?.gender),
+                    c.patients?.blood_group && `Blood ${c.patients.blood_group}`,
+                    c.patients?.phone,
+                    c.patients?.place,
+                    c.patients?.prakruthi && `Prakruthi: ${c.patients.prakruthi}`,
+                    doshaPct,
+                  ].filter(Boolean).join(" · ")}
                 </p>
                 <p style={{ textAlign: "right" }}>
                   <small>Consultation</small><br />
@@ -103,6 +114,14 @@ export default function ConsultationViewPage() {
               </div>
 
               {c.patients?.allergies && <p className="allergy">Allergies: {c.patients.allergies}</p>}
+
+              {background.length > 0 && (
+                <section>
+                  {c.patients?.chronic_conditions && <p><b>Chronic conditions:</b> {c.patients.chronic_conditions}</p>}
+                  {c.patients?.current_meds && <p><b>Current medications:</b> {c.patients.current_meds}</p>}
+                  {c.patients?.past_history && <p><b>Past history:</b> {c.patients.past_history}</p>}
+                </section>
+              )}
 
               {(c.chief_complaints || c.history) && (
                 <section>

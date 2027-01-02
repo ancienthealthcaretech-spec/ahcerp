@@ -45,7 +45,12 @@ export type Consultation = {
   nadi: string; mutra: string; mala: string; jihwa: string; shabda: string; sparsha: string; drik: string; akriti: string;
   dosha_state: string; diagnosis: string; clinical_notes: string; pathya: string; apathya: string; follow_up_date: string | null;
   pain_score?: number | null;
-  patients?: { id: string; name: string; phone: string; op_number: string | null; birth_year: number | null; gender: string; prakruthi: string; allergies: string };
+  patients?: {
+    id: string; name: string; phone: string; op_number: string | null; birth_year: number | null;
+    gender: string; blood_group?: string; place?: string; prakruthi: string;
+    vata_pct?: number | null; pitta_pct?: number | null; kapha_pct?: number | null;
+    allergies: string; chronic_conditions?: string; past_history?: string; current_meds?: string;
+  };
   staff?: { name: string } | null;
 };
 export type PrescriptionLine = {
@@ -55,7 +60,12 @@ export type PrescriptionLine = {
 };
 export type Prescription = {
   id: string; patient_id: string; consultation_id: string | null; doctor_id: string; rx_date: string; notes: string;
-  patients?: { id: string; name: string; phone: string; op_number: string | null; birth_year: number | null; gender: string; prakruthi: string; allergies: string };
+  patients?: {
+    id: string; name: string; phone: string; op_number: string | null; birth_year: number | null;
+    gender: string; blood_group?: string; place?: string; prakruthi: string;
+    vata_pct?: number | null; pitta_pct?: number | null; kapha_pct?: number | null;
+    allergies: string; chronic_conditions?: string; past_history?: string; current_meds?: string;
+  };
   staff?: { name: string } | null;
   prescription_lines?: PrescriptionLine[];
 };
